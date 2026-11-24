@@ -1,6 +1,8 @@
 # Outbound MCP calls, trading and "calling back" users — research report
 
-*Research only, written 23 November 2026 to inform a decision. Nothing here has been built, no account was opened and no trade was placed. This is not legal advice and not investment advice. Rules change; have a lawyer in each country check anything before you act on it.*
+*Research only. Written 23 November 2026 and fact-checked 24 November 2026 to inform a decision. Nothing here has been built, no account was opened and no trade was placed. This is not legal advice and not investment advice. Rules change; have a lawyer in each country check anything before you act on it.*
+
+*Section 7 says which facts were confirmed, corrected or could not be confirmed. The first version of this report took many statements from search summaries; some were wrong and are corrected here.*
 
 ## Summary (read this first)
 
@@ -9,13 +11,13 @@
 **Short answers:**
 
 1. **Outbound MCP calls — technically yes.** Any program can be an MCP *client* and call another MCP *server*. Since the 2026-07-28 MCP spec there is no "handshake" any more: each call carries its own version and capabilities, which makes a small, stateless caller easy to write. The hard parts are keys, permissions and safety limits, not the protocol.
-2. **Trading over MCP — technically yes, today.** Alpaca ships an official MCP server that defaults to **paper (pretend-money) trading**. Kraken has an open-source CLI with a built-in MCP server and paper mode, and a free futures demo environment. Coinbase has a sandbox and an agent product. Interactive Brokers has a free paper account (whether it has an official trading MCP server is unclear — check). All the paper options are free, so a prototype fits the zero budget.
-3. **"Learning while trading" is the risky part, not the plumbing.** A model that keeps adjusting itself on live prices very easily learns noise (overfitting), and good backtests are routinely misleading. Paper results also look better than real fills. Expect a prototype to teach *us* things, not to make money.
+2. **Trading over MCP — technically yes, today, including with real money.** Alpaca (official server, **paper trading by default**) and Kraken CLI (maintained by Kraken, with paper mode and a built-in MCP server) are the clearest free practice routes. Interactive Brokers has an official MCP connector: in its Claude listing it drafts orders for a person to approve, and IBKR's own pages also describe a separate mode where the AI trades by itself. Coinbase for Agents trades real accounts; no paper mode was found for it.
+3. **"Learning while trading" has two problems, and the second is new.** A model that keeps adjusting itself on live prices easily learns noise (overfitting), and paper results can look better than real fills. And **no free real-time price source was confirmed to allow training a model on its data**: FRED forbids machine-learning use outright, CoinGecko restricts storing and deriving, and the Alpaca, Kraken and Coinbase terms could not be confirmed. ATLAS Explain's own data files are ruled out by its own published promise (section 2).
 4. **Calling back users — mostly no, not the way it sounds.** MCP servers *answer* requests. There is no way for a server to start a conversation or drop an unprompted message into someone's Claude/ChatGPT chat. The realistic options are: the user asks again; a long-lived subscription while the client is connected; long-running *tasks* the client polls; or plain email/web notifications that the user signed up for.
-5. **Legal — the line is "whose money, and who hears the signal".** Trading **only the owner's own money**, privately, is generally just personal trading. Sending **buy/sell signals to the public**, or trading **other people's money**, can make us an investment adviser, commodity trading advisor, portfolio manager or dealer in the US, Canada, UK and EU, each needing registration, capital and compliance staff. That is far outside a zero budget.
-6. **It collides head-on with ATLAS Explain's promises** (education only, never buy/sell advice, never reads accounts) and with Anthropic's directory policy, which does not list software that executes financial transactions. If pursued at all, it must be a **separate, private project** with no shared code paths, branding, keys or users.
+5. **Legal — the line is "whose money, and who hears the signal".** Trading **only the owner's own money**, privately, is the lowest-risk case. Sending **buy/sell signals to the public**, or trading **other people's money**, can bring us inside adviser, trading-advisor, portfolio-manager or dealer rules. There are real exemptions for genuine, general, untailored publications (stronger than the first version said, in the US and Canada), but they are narrow and fact-specific, so they need a lawyer.
+6. **It collides head-on with ATLAS Explain's promises** (education only, never buy/sell advice, never reads accounts) and, if trading ran on its own, with Anthropic's directory policy (which bars software that moves money, or that executes financial transactions autonomously without human-in-the-loop safeguards, and generally does not allow cryptocurrency software). If pursued at all, it must be a **separate, private project** with no shared code paths, branding, keys or users.
 
-**Recommendation:** It is reasonable to build a *private paper-trading research sandbox* on the owner's own free paper account, with no public output. Talk to a securities lawyer before anything touches real money or anyone else. Do not add trading, signals or account access to ATLAS Explain.
+**Recommendation:** A *private paper-trading sandbox* is still the only step worth considering, with no public output, **but settle the data rights first**: until a price source's terms are confirmed to allow it, a prototype may use fixed rules or openly licensed official data, not a model trained on broker prices. Talk to a securities lawyer before anything touches real money or anyone else. Do not add trading, signals or account access to ATLAS Explain.
 
 ---
 
@@ -55,20 +57,21 @@ Here *our* program is the **client**. It decides when to call, which tool to cal
 | **Rate limits** | Brokers cap requests per minute; free market data is often delayed or limited. The client must back off and never retry an *order* blindly (a retry can double a trade). |
 | **Hard safety limits** | Maximum order size, maximum daily loss, a kill switch, and a rule that live trading is impossible unless a separate setting is deliberately turned on. |
 
-Note on our constraints: memory records that GitHub Actions is the preferred free runner. Actions is a poor fit for a continuous trading loop (jobs are scheduled, minutes apart, and the account is currently billing-locked). A prototype would more realistically run on the owner's own computer.
+A scheduled free runner is a poor fit for a continuous trading loop. A prototype would more realistically run on the owner's own computer.
 
 ## 2. Trading through MCP
 
-### Who offers MCP servers or APIs (as found November 2026 — verify before use)
+### Who offers MCP servers or APIs (checked 24 November 2026)
 
-| Platform | MCP? | Paper / sandbox | Cost | Notes |
-|---|---|---|---|---|
-| **Alpaca** (US stocks, crypto) | **Official** open-source MCP server, run locally | Paper trading **by default**; live needs a deliberate setting change and live keys | Free account and paper trading | Alpaca does not host a remote MCP server. Its own docs say to review AI-suggested orders. |
-| **Kraken** (crypto, futures) | Official open-source **Kraken CLI** with built-in MCP server (MIT licence) | Paper mode reported; separate **futures demo** at demo-futures.kraken.com that needs no live account | Free | Kraken says the demo API differs from live only by its base URL. |
-| **Coinbase** (crypto) | "Coinbase for Agents" (hosted) and a separate wallet MCP | Advanced Trade **static sandbox** — good for testing request formats, not realistic fills | Free sandbox | Third-party sources date the agent product to mid-2026; check Coinbase's own docs. |
-| **Interactive Brokers** (global) | Unclear: a listing exists in Claude's connector directory; sources disagree on whether it can trade | **Paper trading account** with API access | Paper free | IBKR's docs warn paper execution is more simulated than live. |
+| Platform | MCP? | Paper / sandbox | Notes |
+|---|---|---|---|
+| **Alpaca** | **Official** MCP server, run on your own computer; docs list 65 tools | **Paper by default**; live needs a deliberate setting | Confirmed in Alpaca's docs and README. No Alpaca-hosted remote server was found. Availability in the owner's country was not checked. |
+| **Kraken CLI** | **Official** ("maintained by Kraken", per kraken.com), MIT licence, built-in MCP server with up to 152 tools | **Confirmed:** paper trading at live prices with no account, for spot; the README also documents futures paper | It can also place real orders, and the command line itself places them **without asking**. Kraken labels it experimental. The MCP server's "guarded mode" was seen only in an extracted summary. |
+| **Kraken futures demo** | — | **Do not count on it** | Kraken's help page contradicts itself: it says demo-futures.kraken.com was decommissioned and that testing is for qualified clients after onboarding, yet still tells readers to sign up there. |
+| **Coinbase for Agents** | **Official**: a command-line tool with MCP (developer changelog, 12 June 2026) and a remote connector for Claude and ChatGPT (19 June 2026) | **None found.** The separate Advanced Trade sandbox returns fixed, mocked answers only, so nothing can be learned from it | Trades real accounts: crypto, and later futures and US shares. Coinbase's launch post is dated 11 June 2026 and it added user-set trading limits on 11 November 2026 (both seen as search extracts; the blog refuses automated reading). |
+| **Interactive Brokers** | **Official**: listed in Claude's directory as made by Interactive Brokers, 10 tools, reads balances and positions | Paper account exists, but needs at least an **approved** account; IBKR's own pages disagree on whether it must also be **funded** | In the Claude listing it **cannot submit orders**: it drafts them for the client to approve. IBKR's FAQ (search extract) also describes an opt-in **autonomous** mode in a separate, capped, cash-only partition, with eligibility conditions; its pages disagree on UK availability. Whether the connector works with a paper account could not be confirmed. |
 
-Third-party directories (see Sources) list many more community-built broker MCP servers. Community servers are unofficial code that would hold trading keys — treat them as untrusted.
+Third-party directories list many more community-built broker servers. These are unofficial code that would hold trading keys — treat them as untrusted.
 
 ### What "learning while trading" means technically
 
@@ -83,9 +86,33 @@ Third-party directories (see Sources) list many more community-built broker MCP 
   - *Runaway behaviour:* a bug or bad update places many orders quickly. In live trading this loses real money in minutes.
   - *Data quality:* free data feeds are often delayed or patchy.
 
+### Data rights: what may a private model learn from?
+
+Being able to *see* data for free is not permission to *train* on it. "Silent" below means the page read does not mention machine learning; silence is not permission, and a lawyer should confirm before anything beyond private experiments.
+
+| Source | What its terms say | Private model use |
+|---|---|---|
+| **US Treasury Fiscal Data** | Free, without restriction; may be copied, adapted and used commercially. Silent on ML | **Clearest yes** |
+| **SEC EDGAR** | Free access; may be copied and redistributed; 10 requests a second. Silent on ML | Broadly open; respect the limit and bot rules |
+| **Statistics Canada** | Use, reproduce, publish or sell, with the source named; no linking data to identify people or businesses. Silent on ML | Broadly open |
+| **Bank of Canada** | Free to use, copy and distribute with credit; third-party content excluded; rates not meant as a trading benchmark. Silent on ML | Broadly open; Valet API terms not read |
+| **ONS (UK)** | Most content under the Open Government Licence. Licence text itself could not be opened | Likely open; licence text **not confirmed** |
+| **ECB statistics** | Free reuse with the source quoted and the statistics unmodified; third-party data excluded (extracted summary only) | **Could not confirm** whether derived model features count as modification |
+| **Bank of England** | Personal, internal or non-commercial use; database under the Open Government Licence; exchange rates excluded | Non-commercial only, pending a closer read |
+| **FRED** | **Prohibits** use in connection with developing or training software or machine learning, including for personal, educational and non-commercial use; also bars storing without consent | **No** |
+| **CoinGecko** | Bars copying, storing or deriving from the data except limited caching refreshed at least every 24 hours | **No** for a training archive |
+| **Alpaca** | Older customer agreements (search extracts) allow personal use and bar redistribution and commercial exploitation; the current data agreement was not read. Silent on ML in the pages read | **Could not confirm** |
+| **Kraken's own feed** | The help and API pages read contain no data licence; the API-terms page gives an error | **Could not confirm** |
+| **Coinbase market data** | Page refused | **Could not confirm** |
+| **ATLAS Explain's own files** | `docs/legal/DATA_SOURCES.md` states publicly that these feeds are **never used to train a model** | **No — any of them** |
+
+On ATLAS's own files: `src/mcp/data-index.ts` marks the **Kraken** copy not to be republished commercially or used to feed automated trading. The **CoinGecko** copy carries a different note (terms under legal review; attribution, and a paid plan for commercial use). The "never used to train a model" promise is wider than either note and covers every feed. A separate experiment could still use an official agency's data **directly from the agency**, on the agency's terms.
+
+**What this means:** the openly licensed sources are daily, monthly or per-filing figures. They can support a slow research exercise but not learning from real-time prices. Before any price-trained model, get the provider's current data terms and, if they are silent, written permission. Synthetic (invented, clearly labelled) prices are a safe way to test the plumbing only.
+
 ### Cost under the zero-budget rule
 
-Prototyping is free: paper accounts at Alpaca, IBKR and Kraken's demo, plus free/delayed data and the owner's own computer. What would cost money: real-time data feeds, hosting a 24/7 process, and — by far the biggest — legal and compliance costs if anything is offered to the public.
+Paper trading at Alpaca and in Kraken CLI is free. What would cost money: real-time or licensed data, a 24/7 process, and — by far the biggest — legal and compliance costs if anything is offered to the public. Any account must be opened by the owner, and Interactive Brokers' paper account may need a funded live one.
 
 ## 3. "Calling back" users
 
@@ -116,28 +143,35 @@ An MCP server **answers** the client that called it. It cannot:
 
 ### Owner's own money only, privately
 
-In all four regions, trading your own account through a broker's API is generally personal trading. The broker's own rules, API terms and suitability checks apply; market-abuse rules (no spoofing, no manipulation) always apply, even to bots. No registration is normally needed *as long as nobody else's money is involved and no signals are published*.
+This is the lowest-risk case, but it was not confirmed country by country. Confirmed for the EU: MiFID II Article 2(1)(d) exempts persons dealing on own account, **unless** (among other things) they are market makers, are members or participants of a trading venue, apply a high-frequency algorithmic technique, or deal on own account when executing client orders. Broker terms, tax and market-abuse rules apply everywhere.
 
 ### United States
 
-- **Investment Advisers Act (SEC):** advising others about securities for compensation generally needs adviser registration. The **publisher exclusion** (Supreme Court, *Lowe v. SEC*, 1985) covers bona fide, impersonal publications of general and regular circulation; a 2024 court applied it to Seeking Alpha. But personalised or timed signals, or trading ahead of your own picks ("scalping"), fall outside it. A bot pushing timely buy/sell calls to individuals is not a safe fit.
-- **Broker-dealer rules / FINRA:** handling other people's orders or accounts needs broker-dealer registration. Inside registered firms, people primarily responsible for designing algorithmic trading strategies must register as **Securities Traders** (FINRA Regulatory Notice 16-21).
-- **CFTC / NFA (futures, many crypto derivatives):** advising others on futures or swaps for compensation can make you a **Commodity Trading Advisor**; law-firm commentary says paid signal channels for crypto perpetual swaps fall in scope, and the CFTC has brought cases against unregistered signal sellers.
-- **Marketing:** publishing performance (especially hypothetical or paper results) to attract users is tightly regulated for advisers and can be fraud for anyone if misleading.
+- **Investment Advisers Act:** advising others on securities for compensation, including through publications, makes one an adviser unless an exclusion applies. The **publisher exclusion** (15 U.S.C. 80b-2(a)(11)(D)) covers genuine publications of general and regular circulation. *Lowe v. SEC* turned on advice not being personalised, and the Court noted there was no sign the newsletters were timed to specific market activity. A 2024 ruling for Seeking Alpha treated email alerts and breaking-news updates as still covered, but it was an early-stage ruling, read here through a law firm's summary.
+- *Correction:* the first version said trading ahead of one's own picks ("scalping") falls outside the exclusion. The opinion discusses scalping as a **fraud** concern; that the exclusion excludes it was not confirmed. A bot sending signals timed to market moves remains an unsafe fit for *Lowe*.
+- **Futures and swaps (CFTC/NFA):** a Commodity Trading Advisor is someone who, for compensation or profit, is in the business of advising others, including through publications or electronic media. The publisher exclusion in the statute applies only if the advice is **solely incidental** to the business. Registration exemptions in 17 CFR 4.14(a) are alternatives and include:
+  - (a)(8): certain registered or exempt securities advisers advising listed kinds of funds; needs a notice filed.
+  - (a)(9): **not directing client accounts and not tailoring** advice to particular clients. This is the one closest to a general signal publication.
+  - (a)(10): **15 or fewer persons** in 12 months **and** not holding oneself out to the public as a CTA. A public service would not fit.
+- The regulation states a filing only for (a)(8). NFA's page says relief must be claimed through its system. Whether (a)(9) and (a)(10) need a filing is **not confirmed**, nor is what other duties still apply to an exempt person.
+- **Enforcement is real:** the CFTC announced in 2023 a $100,000 court-ordered penalty over *SignalPush*, an unregistered service offering trade signals and automated trading on binary options. The claim that paid crypto perpetual-swap channels are in scope came from a law firm and was **not confirmed** in a CFTC source.
+- **FINRA Notice 16-21** applies to persons associated with a **FINRA member firm** who design algorithmic strategies in equities, preferred or convertible debt. It does not reach a private individual.
 
 ### Canada
 
-- Provincial securities commissions (coordinated by the CSA) require registration for anyone in the business of **advising** on securities or **trading** for others; dealers must also join **CIRO**. Crypto trading platforms are expected to register as investment dealers and join CIRO (CSA/CIRO notices 21-329, 21-332, and the August 2024 reminder). Signal services are likely "advising" — confirm with counsel in the relevant province.
+Registration is generally needed to be in the business of advising or trading. NI 31-103 section 8.25 exempts advice **not tailored** to the recipient; the companion policy gives general newsletters and websites as examples, requires disclosing any interest in a recommended security, and warns that soliciting specific trades can remove the exemption. This was read as search extracts of official consolidations (one dated 1 January 2026), not the instrument itself. *Correction:* the first version said signal services are "likely advising" without mentioning this exemption. The CSA/CIRO crypto-platform notices cited concern **platforms**, not signal sellers; the CSA release could not be opened.
 
 ### United Kingdom
 
-- **FCA:** "advising on investments" is a regulated activity, and the FCA's guidance notes it does not matter whether the advice is a personal recommendation. Communicating an invitation or inducement to invest is a **financial promotion** that must be made or approved by an authorised firm — this includes cryptoasset promotions. A public signal feed or bot performance marketing to UK users is very likely caught.
-- Firms doing algorithmic trading have specific systems-and-controls rules.
+- **Advising on investments** (Regulated Activities Order, article 53; FCA PERG 8.24): for an **unauthorised** person, advice on the merits of buying or selling a particular investment is covered **whether or not it is personal**. The "personal recommendation" narrowing helps only appropriately authorised firms. *Correction:* the first version left out this distinction.
+- **Exclusion (article 54):** written advice in a periodical or a regularly updated news service is excluded if the publication's principal purpose is neither giving such advice nor leading people to deal. A feed whose purpose is buy/sell signals would struggle to meet that.
+- **Financial promotions** (FSMA section 21): an invitation or inducement made in the course of business must come from, or be approved by, an authorised person, unless exempt. The FCA says this reaches cryptoasset promotions, including from overseas (search extract).
+- **Algorithmic trading** (FCA MAR 7A, read directly): binds UK MiFID investment firms, and third-country firms with a UK establishment. They need resilient systems, limits, controls against erroneous orders, testing, monitoring and records, and trading-venue members must notify the FCA. The UK text of RTS 6 requires, among other things, testing (Art. 5), yearly self-assessment (Art. 9), a kill function (Art. 12) and real-time monitoring (Art. 16). Its revocation is listed as pending with no date; no 2026 replacement was found. These bind firms, not a private individual, but are a good checklist.
 
 ### European Union
 
-- **MiFID II:** investment advice means a personal recommendation; portfolio management (trading for others at your discretion) is a licensed activity. Firms engaged in algorithmic trading must meet strict testing, kill-switch and monitoring standards (RTS 6).
-- **MiCA (crypto):** advice on crypto-assets and portfolio management of crypto-assets need authorisation as a crypto-asset service provider; ESMA's June 2026 Q&A suggests the crypto advice perimeter may be *broader* than MiFID's.
+- **MiFID II:** Article 4(1)(39) defines algorithmic trading; Article 17 requires investment firms to have effective controls, tested and monitored systems, and to notify regulators. Article 17 itself does not mention a kill switch; RTS 6 does. *Not confirmed:* EUR-Lex returned an empty page, so RTS 6 was read only in its **UK** version, and the current EU wording may differ.
+- **MiCA:** ESMA's Q&A 2882 (18 June 2026, ESMA's own answer) says the perimeter of crypto advice is broader than under MiFID II.
 
 ### What changes with users' money
 
@@ -145,8 +179,8 @@ In all four regions, trading your own account through a broker's API is generall
 |---|---|
 | Owner's money, private, paper only | No financial licence issue. |
 | Owner's money, real, private | Personal trading; broker terms, tax and market-abuse rules. |
-| Publishing the bot's trades or signals to the public | Possible adviser / CTA / financial-promotion rules; at minimum disclosures; lawyer first. |
-| Personalised signals to users (based on their situation) | Investment advice → registration in all four regions. |
+| Publishing the bot's trades or signals to the public | Adviser, CTA and financial-promotion rules in play; untailored-publication exemptions may or may not fit; lawyer first. |
+| Personalised signals to users (based on their situation) | Likely regulated advice; lawyer first (not confirmed country by country). |
 | Trading users' accounts or pooling their money | Portfolio manager / broker-dealer / fund rules → registration, capital, audits, insurance. Not feasible on zero budget. |
 
 ### Disclosures that would be expected for anything public
@@ -159,11 +193,14 @@ ATLAS Explain today promises: education only; never buy/sell or trade advice; ne
 
 | Proposed capability | Conflicts with |
 |---|---|
-| Model places trades | "Education only"; Anthropic's Software Directory Policy, which lists software that "executes financial transactions on behalf of users" as unsupported |
+| Model places trades | "Education only"; Anthropic's Software Directory Policy, which (unless permitted in writing) bars software that moves money or financial assets, or that executes financial transactions autonomously without human-in-the-loop safeguards |
 | Model reads positions/balances | "Never reads account balances" |
 | Sending results or signals to users | "Never buy/sell advice"; the regulatory analysis above |
 | Paper/hypothetical returns shown in ATLAS | Risk of looking like performance marketing; blurs "no made-up data" |
+| Training a model on ATLAS feeds | The public promise in `docs/legal/DATA_SOURCES.md` that the feeds are never used to train a model |
 | Storing broker keys | Raises the connector's security risk profile; any leak harms the trusted brand |
+
+*Correction:* the first version said the directory bars all software that executes transactions. The current text is narrower on trading (autonomous, without human safeguards), which is consistent with IBKR's draft-and-approve listing. **Separate point for ATLAS itself:** the same clause says cryptocurrency software is generally not allowed. It does not say whether information-only tools such as crypto price lookups count. ATLAS has such tools, so it is worth asking Anthropic.
 
 ### How to keep it separate, if pursued
 
@@ -175,19 +212,20 @@ ATLAS Explain today promises: education only; never buy/sell or trade advice; ne
 
 ## 6. Staged recommendation
 
-### Stage 0 — safe now (no lawyer needed)
+### Stage 0 — lowest risk
 
-- Read and learn: backtesting pitfalls, paper trading, broker API docs.
-- A **private paper-trading sandbox** on the owner's own computer, using one free paper account opened *by the owner* (e.g. Alpaca paper, or Kraken's futures demo).
-  - Paper keys only; live trading disabled in code *and* never configured.
-  - Hard limits: order size cap, daily trade cap, kill switch, logs of every decision.
-  - Judge results with out-of-sample tests and the deflated Sharpe ratio, not raw paper profit.
-  - No public output: no posts, no emails, no dashboards anyone else can see.
+- **First, settle data rights:** read the provider's current market-data terms and ask in writing if they are silent on machine learning. Do not use ATLAS feeds, FRED or a CoinGecko archive.
+- **Plumbing test:** a private sandbox on the owner's own computer with **Kraken CLI paper mode** (no account needed) or **Alpaca paper** (account opened by the owner, if available where they live), using fixed rules or synthetic data rather than a price-trained model. Installing anything is the owner's decision.
+  - Use paper only, and keep live keys off the machine. Kraken CLI can place real orders without asking.
+  - Hard limits: order size cap, daily trade cap, kill switch, and a log of every decision.
+  - No public output: no posts, emails or shared dashboards.
+- **Learning experiment:** only on data whose terms are confirmed. Judge it out of sample and with the deflated Sharpe ratio, not raw paper profit.
 - Keep it entirely outside ATLAS Explain.
 
 ### Stage 1 — lawyer first
 
-- Any real money, even the owner's own (also check broker terms on automated trading, and tax).
+- Any real money, even the owner's own (also check broker terms on automated trading, and tax), including IBKR's autonomous mode or Coinbase for Agents.
+- Training on any data source marked "could not confirm" in section 2, beyond asking the provider.
 - Publishing anything about the bot's trades or performance, anywhere.
 - Any newsletter, alert, email or notification about markets that could read as "buy/sell".
 - Anything involving crypto derivatives or futures signals (CFTC/NFA, MiCA).
@@ -201,11 +239,42 @@ ATLAS Explain today promises: education only; never buy/sell or trade advice; ne
 - Marketing paper or backtest returns to attract users.
 - Letting the model learn and trade live without a human able to stop it instantly.
 
+## 7. Fact-check record (24 November 2026)
+
+*"Read" means the page was opened. "Extract" means a search engine's extract of the official page, which was not opened (in several cases because the site refuses automated reading; those blocks were not worked around). Long pages were sometimes read only in part.*
+
+**Confirmed**
+- Alpaca: official server, paper by default, 65 tools (read).
+- Kraken CLI: maintained by Kraken, paper mode without an account, built-in MCP (read).
+- Coinbase for Agents: official; CLI/MCP 12 June and remote connector 19 June 2026 (changelog read); launch post dated 11 June 2026 (extract). The dates for US shares differ: 21 August in the changelog, 22 September in a launch post (extract).
+- Interactive Brokers: official MCP connector, draft-only in Claude's listing (read).
+- 17 CFR 4.14(a)(8)–(10), 7 U.S.C. 1a(12) and 6m(1); CFTC action on an unregistered signal service (read).
+- FINRA 16-21, UK MAR 7A, UK RTS 6, RAO articles 53 and 54, MiFID II Articles 2, 4 and 17, ESMA Q&A 2882, the *Lowe* passages (read).
+
+**Corrected**
+- IBKR ("unclear") → official, draft-only connector, with a separate autonomous mode described by IBKR (extract).
+- IBKR paper account ("free") → needs at least an approved account; possibly funded.
+- Kraken futures demo ("free, no live account") → contradictory, partly decommissioned; dropped from the plan.
+- Anthropic directory policy → narrower on trading, but generally excludes cryptocurrency software.
+- US scalping, UK advice, Canadian advice and FINRA scope → restated in section 4.
+- "Free and fits the plan" for learning → no real-time source confirmed for training.
+- CoinGecko's note in ATLAS's data index → differs from Kraken's; the automated-trading note is on Kraken only.
+
+**Could not confirm**
+- IBKR: UK availability of the autonomous mode, funding rule for paper accounts, connector with a paper account.
+- Coinbase for Agents: any paper mode, and which countries.
+- Kraken: "guarded mode" wording, current futures testing access, data licence.
+- CTA: whether (a)(9)/(a)(10) need a filing; law-firm claim on crypto perpetual swaps.
+- EU RTS 6 in its current EU text; any 2026 replacement of the UK rules.
+- Canada: section 8.25 in the instrument itself; the CSA/CIRO release; whether a signal service meets the exemption.
+- ML permission at Alpaca, Kraken, Coinbase; Open Government Licence text; exact ECB wording.
+- Not checked in this pass: performance-marketing rules, tax, MiCA licensing detail, and the general claims about managing other people's money.
+
 ---
 
 ## Sources
 
-### MCP specification and extensions
+### MCP specification and extensions (changelog read; others found by search)
 - MCP 2026-07-28 changelog (official): https://modelcontextprotocol.io/specification/2026-07-28/changelog.md
 - The 2026-07-28 Specification (MCP blog): https://blog.modelcontextprotocol.io/posts/2026-07-28/
 - 2026-07-28 Release Candidate (MCP blog): https://blog.modelcontextprotocol.io/posts/2026-07-28-release-candidate/
@@ -217,39 +286,58 @@ ATLAS Explain today promises: education only; never buy/sell or trade advice; ne
 - MCP Apps announcement: https://blog.modelcontextprotocol.io/posts/2026-01-26-mcp-apps/
 
 ### Directory policy
-- Anthropic Software Directory Policy: https://support.claude.com/en/articles/13145358-anthropic-software-directory-policy
-- Earlier Anthropic MCP Directory Policy: https://support.anthropic.com/en/articles/11697096-anthropic-mcp-directory-policy
-- Interactive Brokers connector listing: https://claude.com/marketplace/connectors/interactive-brokers
+- Anthropic Software Directory Policy (read): https://support.claude.com/en/articles/13145358-anthropic-software-directory-policy
 
 ### Brokers, exchanges and sandboxes
-- Alpaca MCP server docs: https://docs.alpaca.markets/docs/alpaca-mcp-server
-- Alpaca MCP server (GitHub): https://github.com/alpacahq/alpaca-mcp-server
-- Interactive Brokers paper trading limitations: https://www.interactivebrokers.com/docs/tws-api/doc/notes-limitations/limitations/paper-trading
-- IBKR — signing up for a paper account: https://www.interactivebrokers.com/campus/ibkr-quant-news/how-to-sign-up-for-an-interactive-brokers-paper-trading-account/
-- Coinbase Advanced Trade sandbox: https://docs.cdp.coinbase.com/coinbase-app/advanced-trade-apis/sandbox
-- Kraken derivatives API testing environment: https://support.kraken.com/articles/360024809011
-- Community directory of broker MCP servers (unofficial): https://github.com/mphinance/awesome-broker-mcp
-- Fensory — MCP servers for trading compared (third-party): https://fensory.com/best/mcp-servers-for-trading
+- Alpaca MCP server docs (read): https://docs.alpaca.markets/docs/alpaca-mcp-server
+- Alpaca MCP server on GitHub (read): https://github.com/alpacahq/alpaca-mcp-server
+- Kraken CLI, Kraken's page (read): https://www.kraken.com/kraken-cli
+- Kraken CLI on GitHub (read): https://github.com/krakenfx/kraken-cli
+- Kraken futures testing environment (read): https://support.kraken.com/articles/360024809011
+- Coinbase developer changelog (read): https://docs.cdp.coinbase.com/get-started/changelog
+- Coinbase for Agents launch post (extract): https://www.coinbase.com/blog/coinbase-for-agents
+- Coinbase Agent Controls (extract): https://www.coinbase.com/blog/agent-controls
+- Coinbase equities and x402 post (extract): https://www.coinbase.com/developer-platform/discover/launches/c4a-equities-x402
+- Coinbase Advanced Trade sandbox (read): https://docs.cdp.coinbase.com/coinbase-app/advanced-trade-apis/sandbox
+- IBKR connector in Claude's directory (read): https://claude.com/marketplace/connectors/interactive-brokers
+- IBKR FAQ on AI platforms (extract): https://www.interactivebrokers.com/support/faq/content/connecting-ibkr-account-ai-platform-1437187133
+- IBKR press release on MCP (extract): https://www.interactivebrokers.com/en/general/about/mediaRelations/7-28-26.php
+- IBKR AI integrations page (extract): https://www.interactivebrokers.com/en/trading/ai-integrations.php
+- IBKR paper account lesson (extract): https://www.interactivebrokers.com/campus/trading-lessons/how-to-open-an-ibkr-paper-trading-account/
+- IBKR paper account FAQ (extract): https://www.interactivebrokers.com/support/faq/content/open-paper-trading-account-37128282
 
-### Learning, backtesting and overfitting
-- Bailey, Borwein, López de Prado, Zhu — The Probability of Backtest Overfitting: https://papers.ssrn.com/abstract=2326253
-- Bailey & López de Prado — The Deflated Sharpe Ratio: https://papers.ssrn.com/abstract=2460551
-- Implementation risk in portfolio backtesting (arXiv 2026): https://arxiv.org/pdf/2603.20319
+### Data rights
+- US Treasury Fiscal Data (read): https://fiscaldata.treasury.gov/api-documentation/
+- SEC EDGAR access (read): https://www.sec.gov/os/accessing-edgar-data and https://www.sec.gov/privacy
+- Statistics Canada licence (read): https://www.statcan.gc.ca/en/reference/licence
+- Bank of Canada terms (read): https://www.bankofcanada.ca/terms/
+- ONS terms (read): https://www.ons.gov.uk/help/termsandconditions
+- ECB statistics usage policy (extracted summary): https://www.ecb.europa.eu/stats/ecb_statistics/governance_and_quality_framework/html/usage_policy.en.html
+- Bank of England legal page (read): https://www.bankofengland.co.uk/legal
+- FRED legal terms (read, first part): https://fred.stlouisfed.org/legal/
+- CoinGecko API terms (read): https://www.coingecko.com/en/api_terms
+- Alpaca customer agreement (extract): https://files.alpaca.markets/disclosures/alpaca_customer_agreement.pdf
+- ATLAS Explain: `docs/legal/DATA_SOURCES.md`, `src/mcp/data-index.ts`
+
+### Learning, backtesting and overfitting (abstract pages, found by search; papers not read)
+- The Probability of Backtest Overfitting: https://papers.ssrn.com/abstract=2326253
+- The Deflated Sharpe Ratio: https://papers.ssrn.com/abstract=2460551
 
 ### Regulation
-- *Lowe v. SEC*, 472 U.S. 181 (1985): https://www.law.cornell.edu/supremecourt/text/472/181
-- Greenberg Traurig — Seeking Alpha and the publisher exclusion (2024): https://www.gtlaw.com/en/insights/2024/8/no-need-for-seeking-alpha-to-seek-registration
-- FINRA Regulatory Notice 16-21 (algorithmic strategy developers): https://www.finra.org/rules-guidance/notices/16-21
-- NFA — Commodity Trading Advisor registration: https://www.nfa.futures.org/registration-membership/who-has-to-register/cta.html
-- NFA — CTA exemptions: https://www.nfa.futures.org/members/cta/cta-exemptions.html
-- Barnes & Thornburg — do trading screens/technology providers need to register as CTAs (2023): https://btlaw.com/insights/alerts/2023/does-the-cftc-require-trading-screens-and-technology-providers-to-register-as-ctas
-- OSC — crypto businesses: https://www.osc.ca/en/industry/registration-and-compliance/crypto-businesses
-- CIRO — crypto asset trading platforms: https://www.ciro.ca/firms/becoming-crypto-asset-trading-platform
-- CSA/CIRO August 2024 release on crypto platform registration: https://www.securities-administrators.ca/?p=21671
-- FCA Handbook PERG 8 (financial promotion and advising): https://www.handbook.fca.org.uk/handbook/PERG/8/
-- ESMA — supervisory briefing on the definition of advice under MiFID II: https://www.esma.europa.eu/document/supervisory-briefing-understanding-definition-advice-under-mifid-ii
-- ESMA Q&A 2882 (MiCA advice perimeter): https://www.esma.europa.eu/publications-data/questions-answers/2882
-- Osborne Clarke — MiCA scope of services: https://www.osborneclarke.com/insights/micar-esma-defines-scope-services-covered-regulation
-
-### Caveats on sources
-Several facts came from third-party summaries rather than primary text: Coinbase's agent product and its launch date, Kraken CLI's paper mode, whether Interactive Brokers has an official trading MCP server, and the exact scope of CFTC exemptions. Check these against the vendor's or regulator's own pages before relying on them. The EU algorithmic-trading standard (RTS 6) and the UK algorithmic-trading rules are described from general knowledge, not from a source read for this report.
+- 15 U.S.C. 80b-2 (read): https://www.law.cornell.edu/uscode/text/15/80b-2
+- *Lowe v. SEC* (relevant passages read): https://www.law.cornell.edu/supremecourt/text/472/181
+- Greenberg Traurig on Seeking Alpha (read): https://www.gtlaw.com/en/insights/2024/8/no-need-for-seeking-alpha-to-seek-registration
+- 17 CFR 4.14 (read): https://www.law.cornell.edu/cfr/text/17/4.14
+- 7 U.S.C. 1a and 6m (read): https://www.law.cornell.edu/uscode/text/7/1a and https://www.law.cornell.edu/uscode/text/7/6m
+- NFA on CTA registration and exemptions (read): https://www.nfa.futures.org/registration-membership/who-has-to-register/cta.html and https://www.nfa.futures.org/members/cta/cta-exemptions.html
+- CFTC release 8770-23 (read): https://www.cftc.gov/PressRoom/PressReleases/8770-23
+- FINRA Notice 16-21 (read): https://www.finra.org/rules-guidance/notices/16-21
+- NI 31-103 companion policy, consolidated to 1 January 2026 (extract): https://fcnb.ca/sites/default/files/2026-01/31-103-CONS-CP-2026-01-01_0.pdf
+- Regulated Activities Order, articles 53 and 54 (read): https://www.legislation.gov.uk/uksi/2001/544/article/53 and https://www.legislation.gov.uk/uksi/2001/544/article/54
+- FCA PERG 8.24 (read): https://handbook.fca.org.uk/handbook/perg8/perg8s25
+- FSMA section 21 (read): https://www.legislation.gov.uk/ukpga/2000/8/section/21
+- FCA on marketing cryptoassets to UK consumers (extract): https://www.fca.org.uk/firms/cryptoassets/marketing-uk-consumers
+- FCA MAR 7A (read): https://handbook.fca.org.uk/handbook/mar7a
+- RTS 6, UK version (articles 1, 5, 9, 12, 16 read): https://www.legislation.gov.uk/eur/2017/589/contents
+- MiFID II Articles 2, 4, 17 (read): https://www.esma.europa.eu/publications-and-data/interactive-single-rulebook/mifid-ii/article-2-exemptions and https://www.esma.europa.eu/publications-and-data/interactive-single-rulebook/mifid-ii/article-4-definitions and https://www.esma.europa.eu/publications-and-data/interactive-single-rulebook/mifid-ii/article-17-algorithmic-trading
+- ESMA Q&A 2882 (read): https://www.esma.europa.eu/publications-data/questions-answers/2882
