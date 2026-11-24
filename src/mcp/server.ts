@@ -20,7 +20,7 @@
 import { CLASS_INFO, findAsset, formatChange as assetChange, formatValue, readMarketFile, searchAssets } from "../core/catalog";
 import type { Asset } from "../core/asset-schema";
 import { formatChange, formatPrice } from "../core/assets";
-import { thinEvenly } from "../core/coingecko";
+import { thinEvenly } from "../core/thin";
 import { EDUCATION_ASSETS } from "../core/education-assets";
 import { CRYPTO_COINS, CRYPTO_CREDIT, readCryptoFile, type CryptoFile, type CryptoSource } from "../data/crypto";
 import { LEARN_PATH, learnTerms } from "../core/learn";
@@ -55,7 +55,7 @@ import { decisionTime, readEconomyFile, upcoming, type Auction, type CalendarEve
 import { ALL_TERMS, searchTerms, TERM_GROUP_LABEL } from "../core/terms";
 
 export const SERVER_NAME = "atlas-explain";
-export const SERVER_VERSION = "1.28.3";
+export const SERVER_VERSION = "1.30.0";
 /**
  * Dual-era (MCP 2026-07-28, "Versioning and Compatibility"): modern clients put their protocol
  * version and capabilities in every request's _meta and need no handshake; legacy clients open with
@@ -515,6 +515,7 @@ export const V2_TOOLS = [
         points: { type: "array", items: { type: "object", properties: { month: { type: "number" }, balance: { type: "number" } } } },
       } } },
       lines: { type: "array", items: { type: "string" } },
+      terms: { type: "array", items: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } } } },
     }, ["plans", "lines"]),
   },
   {
@@ -580,6 +581,7 @@ export const V2_TOOLS = [
       follows: { type: "string" },
       assumptions: { type: "array", items: { type: "string" } },
       reference: { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, valuePct: { type: "number" }, asOf: { type: "string" }, source: { type: "object" } } },
+      terms: { type: "array", items: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } } } },
     }, ["product", "rows", "lines", "follows"]),
   },
   {
@@ -667,7 +669,13 @@ export function debtPayoffTool(args: Record<string, unknown>): ToolResult {
   const method = args.method === "avalanche" || args.method === "snowball" ? args.method : "both";
   const r = debtPayoff({ debts, budget: n(args.monthly_budget), method });
   if ("error" in r) return text(r.error, true);
-  return data(r.lines.join("\n"), r as unknown as Record<string, unknown>);
+  const terms = termRefs("debt_avalanche_snowball", "minimum_payment", "principal");
+  return data(`${r.lines.join("\n")}${termsToKnow(terms)}`, { ...(r as unknown as Record<string, unknown>), terms });
+}
+
+/** One line naming the glossary terms behind an answer, so the assistant can offer to explain them. */
+function termsToKnow(terms: { title: string }[]): string {
+  return terms.length ? `\nTerms to know (explain_term): ${terms.map((t) => t.title).join(", ")}.` : "";
 }
 
 export async function whatsChangedTool(args: Record<string, unknown>, fetcher: Fetcher, now = Date.now()): Promise<ToolResult> {
@@ -726,8 +734,9 @@ export async function rateChangeImpactTool(args: Record<string, unknown>, fetche
     : ({ savings: "us_savings_rate", gic_cd: "us_cd_12m" } as Partial<Record<ImpactProduct, IndicatorId>>))[r.product];
   const ref = refId && fetcher ? (await loadEconomy(fetcher).catch(() => null))?.indicators.find((i) => i.id === refId) ?? null : null;
   const refLine = ref ? `\nFor reference: ${ref.name} is ${ref.value.toFixed(2)}% (${/^\d{4}-\d{2}$/.test(ref.period) ? "for" : "weekly figures for"} ${ref.period}, ${ref.source}, ${ref.sourceUrl}). ${refId === "ca_prime_rate" ? "Variable mortgages are usually priced at prime minus a discount, HELOCs at prime plus a margin; your own rate is the one worked out above." : refId?.startsWith("us_") ? "It's an average across all banks; the best accounts pay much more. Your own rate is the one worked out above." : "Other banks and credit unions often pay more; your own rate is the one worked out above."}` : "";
-  const out: Record<string, unknown> = { ...(r as unknown as Record<string, unknown>), ...(ref ? { reference: { id: ref.id, name: ref.name, valuePct: ref.value, asOf: ref.period, source: { name: ref.source, url: ref.sourceUrl } } } : {}) };
-  return data(`${r.lines.join("\n")}\n\nWhich rate it follows: ${r.follows}\nAssumed: ${r.assumptions.join(" ")}${countryNote}${refLine}`, out);
+  const terms = termRefs(...({ variable_mortgage: ["fixed_variable_rate", "prime_rate", "amortization"], heloc: ["heloc", "prime_rate", "home_equity"], savings: ["apr_apy", "deposit_insurance"], gic_cd: ["gic_cd", "deposit_insurance"] } as Record<ImpactProduct, string[]>)[r.product]);
+  const out: Record<string, unknown> = { ...(r as unknown as Record<string, unknown>), ...(ref ? { reference: { id: ref.id, name: ref.name, valuePct: ref.value, asOf: ref.period, source: { name: ref.source, url: ref.sourceUrl } } } : {}), terms };
+  return data(`${r.lines.join("\n")}\n\nWhich rate it follows: ${r.follows}\nAssumed: ${r.assumptions.join(" ")}${countryNote}${refLine}${termsToKnow(terms)}`, out);
 }
 
 /* ---------- decision_explainer and speech_tracker (v2 phase 2), from docs.json ---------- */
@@ -1050,7 +1059,7 @@ export async function officialFigures(query: string | undefined, fetcher: Fetche
   return data(body, { figures: matches.map(figureRecord) });
 }
 
-const coinFor = (key: string) => {
+export const coinFor = (key: string) => {
   const k = key.trim().toLowerCase();
   return CRYPTO_COINS.find((c) => c.symbol.toLowerCase() === k || c.name.toLowerCase() === k || c.coingeckoId === k);
 };
@@ -1570,11 +1579,16 @@ export const NEW_FIGURE_DAYS = 7;
 function figureTerms(id: string): { id: string; title: string }[] {
   if (/cpi|hicp/.test(id)) return termRefs("inflation", "cpi");
   if (/unemployment/.test(id)) return termRefs("unemployment_rate");
-  if (/mortgage|prime|gic|cd_|savings|deposits/.test(id)) return termRefs("apr_apy", "basis_point");
+  if (/mortgage/.test(id)) return termRefs("fixed_variable_rate", "amortization");
+  if (/prime/.test(id)) return termRefs("prime_rate", "fixed_variable_rate");
+  if (/gic|cd_/.test(id)) return termRefs("gic_cd", "apr_apy");
+  if (/savings|deposits/.test(id)) return termRefs("apr_apy", "deposit_insurance");
   if (/debt/.test(id)) return [];
   return termRefs("policy_rate", "basis_point");
 }
 
+/** What notable_today says when the crypto file isn't there (partner answers replace it: src/mcp/partner.ts). */
+export const NOTABLE_NO_CRYPTO = "Crypto prices couldn't be loaded, so crypto moves weren't checked.";
 type Observation = { kind: string; title: string; detail: string; asOf: string | null; source: string; sourceUrl: string | null; rule: string; terms: { id: string; title: string }[] };
 const termRefs = (...ids: string[]) => ids.map((id) => ALL_TERMS.find((t) => t.id === id)).filter((t): t is (typeof ALL_TERMS)[number] => !!t).map((t) => ({ id: t.id, title: t.title }));
 const signedPt = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.abs(v).toFixed(2)}`;
@@ -1637,7 +1651,7 @@ export async function notableToday(fetcher: Fetcher, now = Date.now()): Promise<
       });
     }
     if (moves.length && !unusual.length) quiet.push(`None of the ${moves.length} coins moved more than ${UNUSUAL_MOVE_MULTIPLE}× its typical daily move in the last 24 hours.`);
-  } else unavailable.push("Crypto prices couldn't be loaded, so crypto moves weren't checked.");
+  } else unavailable.push(NOTABLE_NO_CRYPTO);
 
   // 2. The US Treasury yield curve: inverted or flat.
   if (official) {
@@ -1933,9 +1947,9 @@ export async function dataSeries(series: string | undefined, countries: string |
   const econ = (economy?.indicators ?? []).filter((i) => i.series.length > 1);
   const worldMetas = WORLD_INDICATORS.filter((w) => world?.indicators.some((d) => d.id === w.id));
   const catalog = [
-    ...econ.map((i) => ({ id: i.id as string, name: i.name, unit: i.unit as string, points: i.series.length, source: i.source, needsCountry: false })),
-    ...worldMetas.map((w) => ({ id: `world_${w.id}`, name: `${w.name} by country`, unit: w.unit as string, points: world!.indicators.find((d) => d.id === w.id)!.rows[0]?.series.length ?? 0, source: world!.source.name, needsCountry: true })),
-    ...(world?.sharePrices ? [{ id: "world_share_prices", name: "Share prices by country (OECD, all shares, 2015 = 100)", unit: "index", points: world.sharePrices.rows[0]?.series.length ?? 0, source: OECD_SHARES_SOURCE.name, needsCountry: true }] : []),
+    ...econ.map((i) => ({ id: i.id as string, name: i.name, unit: i.unit as string, points: i.series.length, source: i.source, licence: SERIES_LICENCE[i.source] ?? `Credit ${i.source}; check its terms before reuse.`, needsCountry: false })),
+    ...worldMetas.map((w) => ({ id: `world_${w.id}`, name: `${w.name} by country`, unit: w.unit as string, points: world!.indicators.find((d) => d.id === w.id)!.rows[0]?.series.length ?? 0, source: world!.source.name, licence: `${world!.source.licence}. Credit the World Bank.`, needsCountry: true })),
+    ...(world?.sharePrices ? [{ id: "world_share_prices", name: "Share prices by country (OECD, all shares, 2015 = 100)", unit: "index", points: world.sharePrices.rows[0]?.series.length ?? 0, source: OECD_SHARES_SOURCE.name, licence: OECD_SHARES_SOURCE.licence, needsCountry: true }] : []),
   ];
   if (!catalog.length) return text("ATLAS Explain's data series couldn't be loaded right now. Nothing is shown in their place; try again later.", true);
   const asked = (series ?? "").split(",").map((w) => w.trim()).filter(Boolean);
@@ -1943,7 +1957,7 @@ export async function dataSeries(series: string | undefined, countries: string |
     const lines = catalog.map((c) => `- ${c.id}: ${c.name} (${c.unit}), ${c.points} points, ${c.source}${c.needsCountry ? "; give countries" : ""}`);
     return data(
       `Data series ATLAS Explain can give as rows, for charts, spreadsheets or reports:\n${lines.join("\n")}\n\nAsk for one to four by id or name, for example "us_cpi, uk_bank_rate", or "world_inflation" with countries "Japan, Germany". Crypto and stock prices aren't offered as data: their sources don't allow it.`,
-      { series: [], available: catalog.map((c) => ({ id: c.id, name: c.name, unit: c.unit, points: c.points, source: c.source })), csv: "" },
+      { series: [], available: catalog.map((c) => ({ id: c.id, name: c.name, unit: c.unit, points: c.points, source: c.source, licence: c.licence })), csv: "" },
     );
   }
   if (asked.length > 4) return text("Ask for at most four series at a time.", true);

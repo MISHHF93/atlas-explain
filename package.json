@@ -1,7 +1,7 @@
 {
   "name": "atlas-explain",
   "version": "0.1.0",
-  "description": "Market jargon in plain language: an MCP connector for AI assistants and a web app with Firebase AI Logic hybrid inference. Education only, not financial advice.",
+  "description": "Your money and the economy in plain words, with sources: an MCP connector for AI assistants and a web app with Firebase AI Logic hybrid inference. Education only, not financial advice.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -11,7 +11,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:mcp": "vite build --config vite.mcp.config.ts",
-    "deploy:mcp": "npx wrangler@4 deploy",
+    "deploy:mcp": "wrangler deploy",
     "data:capture": "node scripts/data/build-data.ts",
     "data:publish": "node scripts/data/build-data.ts --upload",
     "preview": "vite preview",
@@ -34,7 +34,8 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.72.2",
     "vite": "^8.3.8",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.0",
+    "wrangler": "4.167.0"
   },
   "overrides": {
     "@grpc/grpc-js": "^1.13.6",
